@@ -27,7 +27,7 @@ sequenceDiagram
     P->>S: createReport(data, sesión)
     S->>FS: addDoc(reports, owner_uid, owner_name, status = received, created_at)
     FS->>FS: Reglas: ¿owner_uid es el de quien escribe y el estado es received?
-    alt Reglas rechazan o no hay conexión
+    alt Firestore rechaza la escritura
       FS-->>S: error
       S-->>P: error
       P->>U: Toast "No se pudo guardar el reporte. Intenta de nuevo."

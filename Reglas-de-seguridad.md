@@ -173,7 +173,7 @@ Si la app (o alguien desde fuera) intenta usar una colección que no está decla
 
 ## 8. Cómo se probaron
 
-Las reglas se probaron en el **simulador local de Firebase** (Firebase Local Emulator Suite), que usa el mismo motor de reglas que Firestore en la nube. Se eligió el emulador porque `role()` lee el perfil real del usuario: ahí se pueden crear cuentas de prueba con cada rol (ciudadana, otro ciudadano, funcionaria y administrador) sin tocar los datos reales del proyecto.
+Las reglas se probaron en el **emulador local de Firebase** (Firebase Local Emulator Suite), que funciona como simulador de reglas: usa el mismo motor que Firestore en la nube y muestra qué regla decidió cada petición. Se eligió el emulador porque `role()` lee el perfil real del usuario: ahí se pueden crear cuentas de prueba con cada rol (ciudadana, otro ciudadano, funcionaria y administrador) sin tocar los datos reales del proyecto.
 
 Pasos:
 
@@ -225,15 +225,15 @@ Se probaron 36 casos y **todos dieron el resultado esperado**.
 | 35 | Funcionaria | Borrar un reporte (borrado físico) | Rechazado | Rechazado |
 | 36 | Ciudadana | Escribir en una colección no declarada (`comments`) | Rechazado | Rechazado |
 
-### Evidencia en el simulador
+### Evidencia en el emulador
 
 En la vista **Requests** del emulador, cada petición muestra a la izquierda el archivo de reglas con una marca en la regla que decidió: **círculo verde** si la permitió y **círculo rojo** si la rechazó. A la derecha aparecen los datos de la petición (`request.auth`, `request.resource`, etc.). En una escritura Firestore evalúa todas las reglas que coinciden con la ruta; basta con que una la permita.
 
-**Ciudadana crea un reporte con el `owner_uid` de otro usuario → rechazado.** La regla `create` (línea 56) no se cumple porque `request.resource.data.owner_uid` (el de Luis) no es igual a `request.auth.uid` (el de Ana).
+**Ciudadana crea un reporte con el `owner_uid` de otro usuario → rechazado.** La regla `create` (línea 56) no se cumple porque `request.resource.data.owner_uid` (`1wwytbPo…`, el de Luis) no es igual a `request.auth.uid` (`zrTo9lCC…`, el de Ana).
 
 <img src="images/fase-2/reglas/reglas-01-crear-a-nombre-de-otro.png" alt="Simulador: creación de un reporte a nombre de otro usuario rechazada" width="900">
 
-Quién hizo esa petición (sesión de Ana):
+Quién hizo esa petición: la sesión de Ana, con `uid` `zrTo9lCC…`:
 
 <img src="images/fase-2/reglas/reglas-01b-quien-hace-la-peticion.png" alt="Simulador: datos de autenticación de la petición rechazada" width="900">
 

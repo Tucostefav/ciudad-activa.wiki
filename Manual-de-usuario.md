@@ -192,12 +192,12 @@ Si tu cuenta es de funcionario municipal, abre el menú (**☰**) y elige **Repo
 | Tu cuenta no tiene un perfil asignado. Contacta al administrador. | La cuenta existe pero no tiene perfil en la app. Pide ayuda al administrador. |
 | Reporte enviado con éxito | El reporte quedó guardado en estado Recibido. |
 | Completa el título, la categoría y la ubicación. | Falta un dato obligatorio del reporte. |
-| No se pudo guardar el reporte. Intenta de nuevo. | El reporte no se guardó (por ejemplo, sin conexión). Vuelve a enviarlo. |
+| No se pudo guardar el reporte. Intenta de nuevo. | Firestore no aceptó el reporte. Revisa los datos y vuelve a enviarlo. |
 | Este dispositivo no permite obtener la ubicación. | El navegador o el teléfono no tiene GPS disponible. Escribe la ubicación a mano. |
 | No se pudo obtener la ubicación. Escríbela a mano. | No diste permiso de ubicación o el GPS no respondió. |
 | No hay categorías cargadas. Pide al administrador que las cree. | Todavía no hay categorías en la app; no se puede crear el reporte. |
 | El reporte fue cancelado | Tu reporte quedó en estado Cancelado. |
-| No se pudo cancelar el reporte. | No se pudo guardar la cancelación. Revisa tu conexión y vuelve a intentar. |
+| No se pudo cancelar el reporte. | Firestore no aceptó la cancelación (por ejemplo, porque el reporte ya pasó a En atención). |
 | Estado actualizado a "..." | (Funcionario) El cambio de estado quedó guardado. |
 | No se pudo cambiar el estado. | (Funcionario) El cambio no se guardó. Vuelve a intentar. |
 | No se encontró el reporte o no tienes permiso para verlo. | El reporte no existe o no es tuyo. |
