@@ -1,8 +1,8 @@
 # Manual técnico — Fase 2
 
-Este documento describe cómo quedó construida la Fase 2 de CiudadActiva: la autenticación con Firebase, el perfil con rol en Cloud Firestore y la protección de las rutas por rol.
+Este documento describe cómo quedó construida la Fase 2 de CiudadActiva: la autenticación con Firebase, el perfil con rol en Cloud Firestore, la protección de las rutas por rol y el CRUD de reportes en tiempo real.
 
-> **Estado de la fase.** La autenticación, el perfil y los guards por rol ya están integrados en la rama `develop`. El CRUD de reportes en tiempo real y las reglas afinadas por rol están en revisión en el pull request #3; su documentación se agrega a este manual cuando ese cambio se integre.
+> **Estado de la fase.** Todo lo que se describe aquí está integrado en la rama `develop`: autenticación, perfil y guards por rol, CRUD de reportes y reglas de Firestore por dueño y por rol (publicadas en el proyecto `ciudadactiva-ec5e3`).
 
 ## 1. Arquitectura
 
@@ -39,7 +39,7 @@ flowchart LR
 |---|---|---|
 | Páginas y componentes | `src/app/pages`, `src/app/components` | Muestran datos y reciben lo que hace el usuario. No llaman a Firebase directamente. |
 | Servicios | `src/app/services` | Única frontera con Firebase y con el almacenamiento del dispositivo. |
-| Modelos | `src/app/models` | Interfaces y tipos (`User`, `SessionData`, `UserRole`, `Report`). |
+| Modelos | `src/app/models` | Interfaces y tipos (`User`, `SessionData`, `UserRole`, `Report`, `ReportStatus`, `StatusHistory`, `Category`) y las constantes de estados (`enums.ts`). |
 | Guards | `src/app/guards` | Deciden si una ruta se puede abrir según la sesión y el rol. |
 | Reglas | `firestore.rules` | Autoridad final sobre quién lee o escribe cada documento. |
 
@@ -51,6 +51,7 @@ flowchart LR
 | `SessionService` | Mantiene en memoria (con un *signal* de Angular) el perfil del usuario con su rol. Lo usan los guards y el menú lateral. |
 | `StorageService` | Guarda y lee la sesión en el dispositivo con Capacitor Preferences (clave `ca_session`). |
 | `auth-errors.ts` | Traduce los códigos de error de Firebase a mensajes en español para los toasts. |
+| `DataService` | CRUD de reportes y lecturas en tiempo real de `reports`, `categories` y `report_status_history`. Detalle en el [catálogo de endpoints de datos](Catálogo-de-endpoints-de-datos). |
 
 ## 2. Flujo de autenticación
 
@@ -109,6 +110,8 @@ Los tres códigos de credenciales muestran el mismo mensaje a propósito: así n
 | `/home` | `HomePage` | `authGuard` | Cualquier usuario con sesión |
 | `/map` | `MapPage` | `authGuard` | Cualquier usuario con sesión |
 | `/reports` | `ReportsPage` | `roleGuard` | `citizen` |
+| `/reports/new` | `ReportsFormPage` | `roleGuard` | `citizen` |
+| `/reports/:id` | `ReportsDetailPage` | `authGuard` | Cualquier usuario con sesión; Firestore solo entrega el reporte al dueño, al funcionario y al administrador |
 | `/management` | `ManagementPage` | `roleGuard` | `officer` |
 | `/admin` | `AdminPage` | `roleGuard` | `admin` |
 
@@ -119,14 +122,52 @@ Los tres códigos de credenciales muestran el mismo mensaje a propósito: así n
 
 Los guards solo ordenan la navegación. **La seguridad real está en las reglas de Firestore**: aunque alguien abra una ruta manipulando la app, Firestore vuelve a comprobar el rol en cada lectura y escritura.
 
-## 4. Configuración de Firebase
+## 4. Estructura del CRUD de reportes
+
+### Piezas
+
+| Pieza | Archivo | Papel en el CRUD |
+|---|---|---|
+| `ReportsPage` | `pages/reports` | **Leer (lista)** del ciudadano: sus reportes en tiempo real, con pestañas Activos, Cerrados y Todos. Botón **+** para crear. |
+| `ReportsFormPage` | `pages/reports-form` | **Crear**: formulario reactivo (título, categoría, descripción, latitud y longitud) con botón para tomar la ubicación del GPS. |
+| `ReportsDetailPage` | `pages/reports-detail` | **Leer (detalle)** por id, historial de estados, **actualizar** estado (funcionario) y **cancelar** (ciudadano dueño). |
+| `ManagementPage` | `pages/management` | **Leer (lista)** del funcionario: todos los reportes, con pestañas Pendientes, En atención y Cerrados. |
+| `ReportCardComponent` | `components/report-card` | Tarjeta de un reporte: categoría, título, estado con color y fecha (y el nombre del ciudadano en la vista del funcionario). |
+| `EmptyStateComponent` | `components/empty-state` | Mensaje cuando una lista está vacía o el reporte no se encuentra. |
+| `DataService` | `services/data.service.ts` | Única puerta a Firestore para los reportes. |
+| `enums.ts` | `models/enums.ts` | Etiquetas y colores de cada estado, `NEXT_STATUS` (a qué estado puede pasar el funcionario) y `CANCELLABLE_STATUS` (cuándo puede cancelar el ciudadano). |
+
+### Las cuatro operaciones
+
+| Operación | Método | Firestore | Quién |
+|---|---|---|---|
+| Create | `createReport()` | `addDoc` en `reports`, siempre con `status = received` y `owner_uid` de la sesión | Ciudadano |
+| Read | `getReportsByOwner()`, `getReports()`, `getReport()`, `getStatusHistory()` | `collectionData` / `docData` (tiempo real) | Según el rol |
+| Update | `changeStatus()` | `writeBatch`: actualiza el reporte y crea el registro del historial | Funcionario |
+| Delete | `cancelReport()` | Borrado lógico: `updateDoc` con `status = cancelled` | Ciudadano dueño |
+
+### Tiempo real
+
+Las páginas no piden los datos una sola vez: se suscriben. `DataService` devuelve `Observable` de AngularFire y cada página los convierte en *signals* con `toSignal`, que se dan de baja solos al cerrar la página. Cuando algo cambia en Firestore, la lista o el detalle se vuelven a pintar sin recargar. Así el ciudadano ve el cambio de estado que hace el funcionario en el mismo momento.
+
+### Confirmaciones y mensajes
+
+- Cambiar el estado y cancelar piden confirmación con `ion-alert` antes de escribir.
+- El resultado de cada operación se informa con un toast en español (verde si salió bien, rojo si falló, amarillo si falta un dato).
+- Mientras se guarda, los botones se deshabilitan y el de enviar muestra un spinner, para evitar envíos dobles.
+
+### Seguridad del CRUD
+
+La app solo muestra los botones que corresponden (por ejemplo, **Cancelar reporte** solo al dueño y solo en Recibido o En revisión), pero quien decide es Firestore: las [reglas de seguridad](Reglas-de-seguridad) comprueban el dueño y el rol en cada lectura y escritura, y se probaron caso por caso.
+
+## 5. Configuración de Firebase
 
 - La configuración web de Firebase **no se sube al repositorio**. `scripts/set-env.mjs` genera `src/environments/environment.ts` y `environment.prod.ts`:
   - En local, a partir de un archivo `.env` (plantilla en `.env.example`) con `npm run env`.
   - En el pipeline, a partir de los secretos de GitHub.
 - Con `FIREBASE_USE_EMULATORS=true` la app se conecta a los emuladores locales de Authentication (puerto 9099) y Firestore (puerto 8080). Así se prueba sin tocar los datos reales. La versión de producción nunca usa emuladores.
 
-## 5. Decisiones y su justificación
+## 6. Decisiones y su justificación
 
 | Decisión | Por qué |
 |---|---|
@@ -136,5 +177,10 @@ Los guards solo ordenan la navegación. **La seguridad real está en las reglas 
 | Sesión guardada con Capacitor Preferences | El rol se lee una vez al iniciar sesión y no en cada pantalla; además, la sesión persiste al cerrar y reabrir la app. |
 | Contrastar la sesión local con Firebase al abrir la app | Si la cuenta se cerró en otro lado, la app no deja al usuario dentro con una sesión vieja. |
 | Mismo mensaje para todos los errores de credenciales | No revela qué correos están registrados. |
+| Borrado lógico (`cancelled`) en lugar de borrar reportes | Se conserva el reporte y su historial para consulta y estadísticas. Las reglas prohíben el borrado físico. |
+| Cambio de estado e historial en un `writeBatch` | Las dos escrituras se guardan juntas o ninguna; no puede quedar un estado nuevo sin su registro en el historial. |
+| `owner_name` y `changed_by_name` copiados en el documento | Las listas y el historial muestran el nombre sin leer `users` por cada fila (menos lecturas y reglas más simples). |
+| Fechas de reportes con `serverTimestamp()` | La fecha la pone el servidor de Firestore y no depende del reloj del teléfono. |
+| Consultas con índice compuesto | Firestore exige un índice cuando se filtra por un campo y se ordena por otro (`owner_uid` + `created_at`, `report_id` + `changed_at`). |
 | Angular 21.2 | AngularFire 21 (versión estable) todavía no soporta Angular 22. |
 | Plan Spark (gratuito) de Firebase | El proyecto no necesita facturación. Como Firebase Storage no está disponible en ese plan, las fotos de la Fase 3 se guardarán comprimidas en Firestore. |

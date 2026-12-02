@@ -1,8 +1,91 @@
 # Diagramas de secuencia
 
-Muestran el recorrido real de los datos entre la página, el servicio y Firebase. No hay un servidor propio en medio: las reglas de Firestore validan cada lectura y escritura.
+Muestran el recorrido real de los datos entre la página, el servicio y Firebase. No hay un servidor propio en medio: las [reglas de Firestore](Reglas-de-seguridad) validan cada lectura y escritura.
 
-> El diagrama de **creación de un reporte** se agrega cuando el CRUD de reportes (pull request #3) quede integrado en `develop`.
+## Crear un reporte
+
+El ciudadano llena el formulario y la app guarda el reporte con `addDoc`. No hace falta recargar la lista: `ReportsPage` está suscrita a la consulta de Firestore y recibe el reporte nuevo en cuanto se guarda.
+
+```mermaid
+sequenceDiagram
+  actor U as Ciudadano
+  participant P as ReportsFormPage
+  participant S as DataService
+  participant FS as Cloud Firestore
+  participant L as ReportsPage (suscrita)
+
+  Note over L,FS: La lista ya escucha la consulta<br/>where owner_uid == uid, orderBy created_at desc
+  U->>P: Título, categoría, descripción y ubicación
+  opt Usar mi ubicación actual
+    P->>P: navigator.geolocation llena latitud y longitud
+  end
+  U->>P: Enviar reporte
+  P->>P: Valida el formulario reactivo
+  alt Formulario inválido
+    P->>U: Toast "Completa el título, la categoría y la ubicación."
+  else Formulario válido
+    P->>S: createReport(data, sesión)
+    S->>FS: addDoc(reports, owner_uid, owner_name, status = received, created_at)
+    FS->>FS: Reglas: ¿owner_uid es el de quien escribe y el estado es received?
+    alt Reglas rechazan o no hay conexión
+      FS-->>S: error
+      S-->>P: error
+      P->>U: Toast "No se pudo guardar el reporte. Intenta de nuevo."
+    else Reglas aceptan
+      FS-->>S: id del documento
+      S-->>P: id
+      P->>U: Toast "Reporte enviado con éxito" y vuelve a Mis reportes
+      FS-->>L: La consulta emite la lista con el reporte nuevo
+      L->>U: Muestra la tarjeta "Recibido" sin recargar
+    end
+  end
+```
+
+## El funcionario cambia el estado
+
+El cambio de estado y el registro en el historial se guardan juntos con un `writeBatch`. El detalle que tenga abierto el ciudadano se actualiza solo.
+
+```mermaid
+sequenceDiagram
+  actor O as Funcionario
+  participant P as ReportsDetailPage
+  participant S as DataService
+  participant FS as Cloud Firestore
+  participant C as Detalle del ciudadano (suscrito)
+
+  O->>P: Pulsa el estado siguiente (por ejemplo, En revisión)
+  P->>O: ion-alert "¿Pasar el reporte a ...?"
+  O->>P: Sí, cambiar
+  P->>S: changeStatus(report, nuevoEstado, funcionario)
+  S->>FS: writeBatch: update reports + set report_status_history
+  FS->>FS: Reglas: rol officer, solo cambian status y updated_at,<br/>historial a nombre de quien escribe
+  FS-->>S: commit correcto
+  S-->>P: ok
+  P->>O: Toast "Estado actualizado a ..."
+  FS-->>P: El reporte y el historial emiten los datos nuevos
+  FS-->>C: El ciudadano ve el nuevo estado y la línea del historial
+```
+
+## El ciudadano cancela su reporte
+
+```mermaid
+sequenceDiagram
+  actor U as Ciudadano
+  participant P as ReportsDetailPage
+  participant S as DataService
+  participant FS as Cloud Firestore
+
+  Note over P: El botón solo aparece si el reporte es suyo<br/>y está en Recibido o En revisión
+  U->>P: Cancelar reporte
+  P->>U: ion-alert "El reporte quedará como cancelado..."
+  U->>P: Sí, cancelar
+  P->>S: cancelReport(id)
+  S->>FS: updateDoc(reports/id, status = cancelled, updated_at)
+  FS->>FS: Reglas: ¿es el dueño y el reporte está en received o in_review?
+  FS-->>S: ok
+  P->>U: Toast "El reporte fue cancelado"
+  FS-->>P: El detalle muestra el estado Cancelado
+```
 
 ## Inicio de sesión
 
